@@ -1,6 +1,7 @@
 package com.mpazpro3.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -20,6 +21,7 @@ import com.mpazpro3.app.ui.screen.estudiante.RevisionRespuestasScreen
 import com.mpazpro3.app.ui.screen.utp.ContenidosUtpScreen
 import com.mpazpro3.app.ui.screen.utp.DetalleContenidoUtpScreen
 import com.mpazpro3.app.viewmodel.MpazProViewModel
+import com.mpazpro3.app.viewmodel.MpazProViewModelFactory
 
 object Rutas {
     const val LOGIN = "login"
@@ -58,9 +60,13 @@ object Rutas {
  */
 @Composable
 fun AppNavigation(
-    navController: NavHostController = rememberNavController(),
-    viewModel: MpazProViewModel = viewModel()
+    navController: NavHostController = rememberNavController()
 ) {
+    val context = LocalContext.current
+    val viewModel: MpazProViewModel = viewModel(
+        factory = MpazProViewModelFactory(context)
+    )
+
     val cerrarSesion: () -> Unit = {
         viewModel.logout()
         navController.navigate(Rutas.LOGIN) {

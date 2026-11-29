@@ -3,13 +3,15 @@ package com.mpazpro3.app.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mpazpro3.app.data.MockData
 import com.mpazpro3.app.data.local.Rf05Database
 import com.mpazpro3.app.data.local.Rf05IntentosEntity
 import com.mpazpro3.app.data.repository.Rf05IntentosRepository
+import com.mpazpro3.app.model.EstadoAprobacion
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 sealed interface Rf05Estado {
@@ -40,17 +42,46 @@ class Rf05ViewModel(application: Application) : AndroidViewModel(application) {
         contenidoIds: List<String>,
         maxIntentos: Int
     ) {
-        val ids = contenidoIds.distinct()
-        if (curso.isBlank() || ids.isEmpty() ||
-            ids.any { it.isBlank() } || maxIntentos !in 1..10
-        ) {
-            _estado.value = Rf05Estado.Error("Curso, contenido o intentos inválidos")
+        val cursoLimpio = curso.trim()
+        val ids = contenidoIds
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+        if (cursoLimpio.isEmpty()) {
+            _estado.value = Rf05Estado.Error("Debes ingresar un curso")
             return
         }
+
+        if (ids.isEmpty()) {
+            _estado.value = Rf05Estado.Error("Selecciona al menos un contenido")
+            return
+        }
+
+        if (maxIntentos !in 1..10) {
+            _estado.value = Rf05Estado.Error("El máximo de intentos debe estar entre 1 y 10")
+            return
+        }
+
+        val contenidosPorId = MockData.contenidos.associateBy { it.id }
+        for (id in ids) {
+            val contenido = contenidosPorId[id]
+            if (contenido == null) {
+                _estado.value = Rf05Estado.Error("El contenido $id no existe")
+                return
+            }
+            if (contenido.estado != EstadoAprobacion.APROBADO) {
+                _estado.value = Rf05Estado.Error(
+                    "El contenido $id no está aprobado (${contenido.estado.etiqueta})"
+                )
+                return
+            }
+        }
+
         viewModelScope.launch {
             _estado.value = Rf05Estado.Guardando
             try {
-                repository.guardar(curso, ids, maxIntentos)
+                repository.guardar(cursoLimpio, ids, maxIntentos)
                 _estado.value = Rf05Estado.Exito(
                     "Máximo de $maxIntentos intentos guardado correctamente"
                 )

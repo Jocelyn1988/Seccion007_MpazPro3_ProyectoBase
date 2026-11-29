@@ -1,12 +1,15 @@
 package com.mpazpro3.app.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.mpazpro3.app.data.MockData
+import com.mpazpro3.app.data.repository.Rf05IntentosRepository
 import com.mpazpro3.app.model.Actividad
 import com.mpazpro3.app.model.Asignacion
 import com.mpazpro3.app.model.Asignatura
 import com.mpazpro3.app.model.Contenido
 import com.mpazpro3.app.model.EstadoAprobacion
+import com.mpazpro3.app.model.EstadoAvance
 import com.mpazpro3.app.model.Estudiante
 import com.mpazpro3.app.model.InformeDocente
 import com.mpazpro3.app.model.Perfil
@@ -17,16 +20,15 @@ import com.mpazpro3.app.model.Usuario
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.UUID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
 /**
  * ViewModel único, compartido por todas las pantallas (se crea una sola vez en AppNavigation).
- *
- * ESTO ES UN ESQUELETO: las pantallas ya llaman a todas estas funciones, pero la lógica de
- * negocio del caso está vacía a propósito y marcada con TODO(equipo), citando el módulo de
- * Requerimientos_Seccion007 al que corresponde. Mientras no se implemente, las listas se
- * muestran sin filtrar y las acciones (aprobar, asignar, responder, validar) no cambian nada.
  */
-class MpazProViewModel : ViewModel() {
+class MpazProViewModel(
+    private val rf05Repository: Rf05IntentosRepository
+) : ViewModel() {
 
     // =====================================================================
     // Autenticación
@@ -38,22 +40,16 @@ class MpazProViewModel : ViewModel() {
     private val _errorLogin = MutableStateFlow<String?>(null)
     val errorLogin: StateFlow<String?> = _errorLogin.asStateFlow()
 
-    /**
-     * TODO(equipo): validar usuario y clave contra MockData.usuarios. Si son correctos, dejar
-     * _usuarioActivo con ese usuario y devolver true. Si no, dejar _errorLogin con un mensaje y devolver false.
-     */
     fun login(usuario: String, clave: String): Boolean {
         _errorLogin.value = "Login sin implementar — ver TODO(equipo) en MpazProViewModel.login()."
         return false
     }
 
-    /**
-     * SOLO PARA DESARROLLO: entra con el usuario de prueba del perfil indicado, sin validar
-     * credenciales. TODO(equipo): eliminar esta función y los botones "Modo desarrollo".
-     */
     fun entrarModoDesarrollo(perfil: Perfil) {
-        _usuarioActivo.value = MockData.usuarios.first { it.perfil == perfil }
+        val usuario = MockData.usuarios.first { it.perfil == perfil }
+        _usuarioActivo.value = usuario
         _errorLogin.value = null
+        sincronizarMaximosDesdeRoom(usuario.curso)
     }
 
     fun logout() {
@@ -64,7 +60,7 @@ class MpazProViewModel : ViewModel() {
     }
 
     // =====================================================================
-    // Datos compartidos y selección (no es lógica de negocio)
+    // Datos compartidos y selección
     // =====================================================================
 
     private val _contenidos = MutableStateFlow(MockData.contenidos)
@@ -75,6 +71,12 @@ class MpazProViewModel : ViewModel() {
 
     private val _asignaciones = MutableStateFlow(MockData.asignaciones)
     val asignaciones: StateFlow<List<Asignacion>> = _asignaciones.asStateFlow()
+
+    private val _estadoAsignacion = MutableStateFlow<EstadoAsignacion>(EstadoAsignacion.Inicial)
+    val estadoAsignacion: StateFlow<EstadoAsignacion> = _estadoAsignacion.asStateFlow()
+
+    private val _estadoEvaluacion = MutableStateFlow<EstadoAsignacion>(EstadoAsignacion.Inicial)
+    val estadoEvaluacion: StateFlow<EstadoAsignacion> = _estadoEvaluacion.asStateFlow()
 
     private val _estudiantes = MutableStateFlow(MockData.estudiantes)
     val estudiantes: StateFlow<List<Estudiante>> = _estudiantes.asStateFlow()
@@ -91,12 +93,54 @@ class MpazProViewModel : ViewModel() {
     private val _estudianteSeleccionadoId = MutableStateFlow<String?>(null)
     val estudianteSeleccionadoId: StateFlow<String?> = _estudianteSeleccionadoId.asStateFlow()
 
+    fun limpiarEstadoAsignacion() {
+        _estadoAsignacion.value = EstadoAsignacion.Inicial
+    }
+
+    fun limpiarEstadoEvaluacion() {
+        _estadoEvaluacion.value = EstadoAsignacion.Inicial
+    }
+
     fun seleccionarContenido(id: String?) {
         _contenidoSeleccionadoId.value = id
+        sincronizarMaximosDesdeRoom()
     }
 
     fun seleccionarEstudiante(id: String?) {
         _estudianteSeleccionadoId.value = id
+        sincronizarMaximosDesdeRoom()
+    }
+
+    private fun sincronizarMaximosDesdeRoom(cursoForzado: String? = null) {
+        val curso = cursoForzado
+            ?: _usuarioActivo.value?.curso
+            ?: _estudiantes.value.find { it.id == _estudianteSeleccionadoId.value }?.curso
+        if (curso.isNullOrBlank()) return
+
+        viewModelScope.launch {
+            val entidades = rf05Repository.observarPorCurso(curso).first()
+            if (entidades.isEmpty()) return@launch
+
+            val actual = _asignaciones.value.toMutableList()
+            for (entidad in entidades) {
+                val idx = actual.indexOfFirst {
+                    it.curso == entidad.curso && it.contenidoId == entidad.contenidoId
+                }
+                if (idx != -1) {
+                    actual[idx] = actual[idx].copy(maxIntentosEvaluacion = entidad.maxIntentos)
+                } else {
+                    actual.add(
+                        Asignacion(
+                            id = "RF05_${entidad.curso}_${entidad.contenidoId}",
+                            curso = entidad.curso,
+                            contenidoId = entidad.contenidoId,
+                            maxIntentosEvaluacion = entidad.maxIntentos
+                        )
+                    )
+                }
+            }
+            _asignaciones.value = actual
+        }
     }
 
     fun contenidoPorId(id: String?): Contenido? = _contenidos.value.find { it.id == id }
@@ -112,19 +156,13 @@ class MpazProViewModel : ViewModel() {
     // Módulo "Autorización de contenidos (UTP)"
     // =====================================================================
 
-    /**
-     * TODO(equipo): filtrar por asignatura y por estado (null = todos). Hoy devuelve todo.
-     */
-    fun contenidosFiltrados(asignatura: Asignatura?, estado: EstadoAprobacion?): List<Contenido> = _contenidos.value
+    fun contenidosFiltrados(asignatura: Asignatura?, estado: EstadoAprobacion?): List<Contenido> =
+        _contenidos.value
 
-    /**
-     * TODO(equipo): cambiar el estado del contenido a APROBADO y guardar la observación.
-     */
     fun aprobarContenido(contenidoId: String, observacion: String) {
         // Sin implementar todavía.
     }
 
-    /** TODO(equipo): igual que aprobarContenido(), pero con estado RECHAZADO. Hoy no hace nada. */
     fun rechazarContenido(contenidoId: String, observacion: String) {
         // Sin implementar todavía.
     }
@@ -133,61 +171,101 @@ class MpazProViewModel : ViewModel() {
     // Módulo "Planificación docente"
     // =====================================================================
 
-    /**
-     * TODO(equipo): devolver SOLO los contenidos APROBADOS por UTP (regla de negocio: un
-     * contenido no autorizado no puede asignarse). Hoy devuelve todos.
-     */
     fun contenidosDisponiblesParaAsignar(): List<Contenido> = _contenidos.value
 
-    /**
-     * Crea las asignaciones del curso para los contenidos elegidos, fijando el máximo
-     * de intentos de la evaluación final (RF-05, RF-04, RN-02, RN-03).
-     */
-    fun asignarAlCurso(curso: String, contenidoIds: List<String>, maxIntentos: Int) {
-        // Regla RN-03: Validar que el máximo de intentos sea al menos 1
-        if (maxIntentos < 1) return
-        if (curso.isBlank()) return
+    fun asignarYGuardar(
+        curso: String,
+        contenidoIds: List<String>,
+        maxIntentos: Int
+    ) {
+        viewModelScope.launch {
+            _estadoAsignacion.value = EstadoAsignacion.Guardando
 
-        val listaActual = _asignaciones.value.toMutableList()
+            val cursoLimpio = curso.trim()
+            val idsLimpios = contenidoIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
-        for (contenidoId in contenidoIds) {
-            // Regla RN-02: Verificar que el contenido exista y esté APROBADO por UTP
-            val contenido = contenidoPorId(contenidoId)
-            if (contenido == null || contenido.estado != EstadoAprobacion.APROBADO) {
-                continue
+            if (cursoLimpio.isEmpty()) {
+                _estadoAsignacion.value = EstadoAsignacion.Error("Debes ingresar o seleccionar un curso.")
+                return@launch
+            }
+            if (idsLimpios.isEmpty()) {
+                _estadoAsignacion.value = EstadoAsignacion.Error("Debes seleccionar al menos un contenido válido.")
+                return@launch
+            }
+            if (maxIntentos !in 1..10) {
+                _estadoAsignacion.value = EstadoAsignacion.Error("El máximo de intentos debe estar entre 1 y 10.")
+                return@launch
             }
 
-            // Buscar si ya existe una asignación para este curso y contenido
-            val index = listaActual.indexOfFirst { it.curso == curso && it.contenidoId == contenidoId }
-            if (index != -1) {
-                // Actualizar el máximo de intentos sin duplicar
-                val asignacionExistente = listaActual[index]
-                listaActual[index] = asignacionExistente.copy(maxIntentosEvaluacion = maxIntentos)
-            } else {
-                // Crear nueva asignación con el máximo de intentos definido
-                val nuevaAsignacion = Asignacion(
-                    id = "AS_${System.currentTimeMillis()}_$contenidoId",
-                    curso = curso,
-                    contenidoId = contenidoId,
-                    maxIntentosEvaluacion = maxIntentos
+            for (id in idsLimpios) {
+                val contenido = contenidoPorId(id)
+                if (contenido == null) {
+                    _estadoAsignacion.value = EstadoAsignacion.Error("El contenido $id no existe.")
+                    return@launch
+                }
+                if (contenido.estado != EstadoAprobacion.APROBADO) {
+                    _estadoAsignacion.value = EstadoAsignacion.Error(
+                        "El contenido ${contenido.objetivoAprendizaje.ifBlank { id }} no está aprobado."
+                    )
+                    return@launch
+                }
+            }
+
+            try {
+                rf05Repository.guardar(
+                    curso = cursoLimpio,
+                    contenidoIds = idsLimpios,
+                    maxIntentos = maxIntentos
                 )
-                listaActual.add(nuevaAsignacion)
+
+                val listaActual = _asignaciones.value.toMutableList()
+                for (contenidoId in idsLimpios) {
+                    val idx = listaActual.indexOfFirst {
+                        it.curso == cursoLimpio && it.contenidoId == contenidoId
+                    }
+                    if (idx != -1) {
+                        listaActual[idx] = listaActual[idx].copy(maxIntentosEvaluacion = maxIntentos)
+                    } else {
+                        listaActual.add(
+                            Asignacion(
+                                id = "AS_${System.currentTimeMillis()}_$contenidoId",
+                                curso = cursoLimpio,
+                                contenidoId = contenidoId,
+                                maxIntentosEvaluacion = maxIntentos
+                            )
+                        )
+                    }
+                }
+                _asignaciones.value = listaActual
+
+                _estadoAsignacion.value = EstadoAsignacion.Exito(
+                    "Asignación guardada correctamente (${idsLimpios.size})."
+                )
+            } catch (e: Exception) {
+                _estadoAsignacion.value = EstadoAsignacion.Error(
+                    e.message ?: "No se pudo guardar la asignación en Room."
+                )
             }
         }
-        _asignaciones.value = listaActual
     }
 
-    /** TODO(equipo): devolver solo las asignaciones del curso indicado. Hoy devuelve todas. */
+    fun asignarAlCurso(curso: String, contenidoIds: List<String>, maxIntentos: Int) {
+        asignarYGuardar(curso, contenidoIds, maxIntentos)
+    }
+
+    suspend fun obtenerMaximoPersistido(curso: String, contenidoId: String): Int? {
+        val registroRoom = rf05Repository.observarUno(curso, contenidoId).first()
+        if (registroRoom != null) {
+            return registroRoom.maxIntentos
+        }
+        return _asignaciones.value.find { it.curso == curso && it.contenidoId == contenidoId }
+            ?.maxIntentosEvaluacion
+    }
+
     fun asignacionesDelCurso(curso: String): List<Asignacion> = _asignaciones.value
 
-    /**
-     * TODO(equipo): calcular el avance del estudiante (0.0 a 1.0) a partir de sus SeguimientoAvance.
-     */
     fun progresoGeneral(estudianteId: String): Float = 0f
 
-    /**
-     * TODO(equipo): exportar los resultados del curso (por ejemplo a un archivo CSV o PDF).
-     */
     fun descargarResultados(curso: String) {
         // Sin implementar todavía.
     }
@@ -196,18 +274,13 @@ class MpazProViewModel : ViewModel() {
     // Módulo "Informe pedagógico"
     // =====================================================================
 
-    fun informeDe(estudianteId: String?): InformeDocente? = _informes.value.find { it.estudianteId == estudianteId }
+    fun informeDe(estudianteId: String?): InformeDocente? =
+        _informes.value.find { it.estudianteId == estudianteId }
 
-    /**
-     * TODO(equipo): generar el informe del estudiante a partir de sus respuestas, en estado BORRADOR.
-     */
     fun generarInforme(estudianteId: String) {
         // Sin implementar todavía.
     }
 
-    /**
-     * TODO(equipo): pasar el informe de BORRADOR a VALIDADO.
-     */
     fun validarInforme(informeId: String) {
         // Sin implementar todavía.
     }
@@ -216,48 +289,179 @@ class MpazProViewModel : ViewModel() {
     // Módulo "Experiencia del estudiante"
     // =====================================================================
 
-    /**
-     * TODO(equipo): devolver solo los contenidos asignados al curso del estudiante.
-     */
     fun contenidosDelEstudiante(usuario: Usuario?): List<Contenido> = _contenidos.value
 
-    /** TODO(equipo): avance del estudiante en el contenido (0.0 a 1.0). */
     fun progreso(estudianteId: String, contenidoId: String): Float = 0f
 
-    /**
-     * TODO(equipo): guardar que el estudiante terminó de revisar el material.
-     */
     fun confirmarMaterialRevisado(estudianteId: String, contenidoId: String) {
         // Sin implementar todavía.
     }
 
-    /**
-     * TODO(equipo): devolver los desafíos del contenido (sin la evaluación final), ordenados por dificultad.
-     */
     fun desafiosDe(contenidoId: String?): List<Actividad> = _actividades.value
 
-    /**
-     * TODO(equipo): registrar la respuesta en el seguimiento del estudiante y devolver si fue correcta.
-     */
     fun responderDesafio(estudianteId: String, actividad: Actividad, alternativa: Int): Boolean? = null
 
-    /** TODO(equipo): devolver solo las preguntas de la evaluación final del contenido. */
-    fun evaluacionFinalDe(contenidoId: String?): List<Actividad> = _actividades.value
-
-    /**
-     * TODO(equipo): intentos que le quedan al estudiante en la evaluación final.
-     */
-    fun intentosRestantes(estudianteId: String, contenidoId: String): Int? = null
-
-    /**
-     * TODO(equipo): registrar las respuestas de la evaluación final como un nuevo intento.
-     */
-    fun enviarEvaluacion(estudianteId: String, contenidoId: String, respuestas: Map<String, Int>) {
-        // Sin implementar todavía.
+    fun evaluacionFinalDe(contenidoId: String?): List<Actividad> {
+        if (contenidoId.isNullOrBlank()) return emptyList()
+        return _actividades.value
+            .filter { it.contenidoId == contenidoId && it.esEvaluacionFinal }
+            .sortedBy { it.orden }
     }
 
-    /**
-     * TODO(equipo): devolver las respuestas del estudiante en el contenido.
-     */
-    fun respuestasDe(estudianteId: String, contenidoId: String): List<RespuestaEstudiante> = emptyList()
+    private fun obtenerCursoEstudiante(estudianteId: String): String? {
+        val desdeLista = _estudiantes.value.find { it.id == estudianteId }?.curso
+        if (!desdeLista.isNullOrBlank()) return desdeLista.trim()
+
+        val usuario = _usuarioActivo.value
+        if (usuario != null && usuario.id == estudianteId && !usuario.curso.isNullOrBlank()) {
+            return usuario.curso.trim()
+        }
+        return null
+    }
+
+    suspend fun calcularIntentosRestantesSuspend(
+        estudianteId: String,
+        contenidoId: String
+    ): Int? {
+        if (estudianteId.isBlank() || contenidoId.isBlank()) return null
+
+        val curso = obtenerCursoEstudiante(estudianteId)
+        val maxIntentos = if (!curso.isNullOrBlank()) {
+            rf05Repository.observarUno(curso, contenidoId).first()?.maxIntentos
+                ?: _asignaciones.value.find {
+                    it.curso.equals(curso, ignoreCase = true) &&
+                            it.contenidoId.equals(contenidoId, ignoreCase = true)
+                }?.maxIntentosEvaluacion
+        } else {
+            _asignaciones.value.find {
+                it.contenidoId.equals(contenidoId, ignoreCase = true)
+            }?.maxIntentosEvaluacion
+        } ?: return null
+
+        val usados = _seguimientos.value.find {
+            it.estudianteId == estudianteId && it.contenidoId == contenidoId
+        }?.intentosEvaluacionUsados ?: 0
+
+        return (maxIntentos - usados).coerceAtLeast(0)
+    }
+
+    fun intentosRestantes(estudianteId: String, contenidoId: String): Int? {
+        if (estudianteId.isBlank() || contenidoId.isBlank()) return null
+
+        val curso = obtenerCursoEstudiante(estudianteId)
+        if (!curso.isNullOrBlank()) {
+            sincronizarMaximosDesdeRoom(curso)
+        }
+
+        val asignacion = _asignaciones.value.find {
+            it.contenidoId.equals(contenidoId, ignoreCase = true) &&
+                    (curso.isNullOrBlank() || it.curso.equals(curso, ignoreCase = true))
+        } ?: _asignaciones.value.find {
+            it.contenidoId.equals(contenidoId, ignoreCase = true)
+        }
+
+        val maxIntentos = asignacion?.maxIntentosEvaluacion ?: return null
+
+        val seguimiento = _seguimientos.value.find {
+            it.estudianteId == estudianteId && it.contenidoId == contenidoId
+        }
+        val usados = seguimiento?.intentosEvaluacionUsados ?: 0
+
+        return (maxIntentos - usados).coerceAtLeast(0)
+    }
+
+    fun enviarEvaluacion(estudianteId: String, contenidoId: String, respuestas: Map<String, Int>) {
+        if (estudianteId.isBlank() || contenidoId.isBlank() || respuestas.isEmpty()) {
+            _estadoEvaluacion.value = EstadoAsignacion.Error("Faltan datos o respuestas para enviar.")
+            return
+        }
+
+        viewModelScope.launch {
+            _estadoEvaluacion.value = EstadoAsignacion.Guardando
+
+            val curso = obtenerCursoEstudiante(estudianteId)
+            val maxIntentos = if (!curso.isNullOrBlank()) {
+                rf05Repository.observarUno(curso, contenidoId).first()?.maxIntentos
+                    ?: _asignaciones.value.find {
+                        it.curso.equals(curso, ignoreCase = true) &&
+                                it.contenidoId.equals(contenidoId, ignoreCase = true)
+                    }?.maxIntentosEvaluacion
+            } else {
+                _asignaciones.value.find {
+                    it.contenidoId.equals(contenidoId, ignoreCase = true)
+                }?.maxIntentosEvaluacion
+            }
+
+            if (maxIntentos == null) {
+                _estadoEvaluacion.value = EstadoAsignacion.Error("Este contenido no tiene intentos asignados.")
+                return@launch
+            }
+
+            val listaActual = _seguimientos.value.toMutableList()
+            val indice = listaActual.indexOfFirst {
+                it.estudianteId == estudianteId && it.contenidoId == contenidoId
+            }
+            val seguimientoActual = if (indice != -1) listaActual[indice] else null
+            val usados = seguimientoActual?.intentosEvaluacionUsados ?: 0
+            val restantesPrevios = (maxIntentos - usados).coerceAtLeast(0)
+
+            if (restantesPrevios <= 0) {
+                _estadoEvaluacion.value = EstadoAsignacion.Error(
+                    "Ya no te quedan intentos disponibles ($usados/$maxIntentos)."
+                )
+                return@launch
+            }
+
+            val numeroIntento = usados + 1
+
+            val nuevasRespuestas = respuestas.map { (actividadId, alternativaElegida) ->
+                val actividad = actividadPorId(actividadId)
+                val correcta = actividad?.let {
+                    alternativaElegida in it.alternativas.indices &&
+                            it.alternativas[alternativaElegida].esCorrecta
+                } ?: false
+
+                RespuestaEstudiante(
+                    actividadId = actividadId,
+                    alternativaElegida = alternativaElegida,
+                    esCorrecta = correcta,
+                    numeroIntento = numeroIntento
+                )
+            }
+
+            val seguimientoActualizado = if (seguimientoActual != null) {
+                seguimientoActual.copy(
+                    respuestas = seguimientoActual.respuestas + nuevasRespuestas,
+                    intentosEvaluacionUsados = numeroIntento,
+                    estado = EstadoAvance.FINALIZADO
+                )
+            } else {
+                SeguimientoAvance(
+                    estudianteId = estudianteId,
+                    contenidoId = contenidoId,
+                    respuestas = nuevasRespuestas,
+                    intentosEvaluacionUsados = numeroIntento,
+                    estado = EstadoAvance.FINALIZADO
+                )
+            }
+
+            if (indice != -1) {
+                listaActual[indice] = seguimientoActualizado
+            } else {
+                listaActual.add(seguimientoActualizado)
+            }
+            _seguimientos.value = listaActual
+
+            val restantesAhora = (maxIntentos - numeroIntento).coerceAtLeast(0)
+            _estadoEvaluacion.value = EstadoAsignacion.Exito(
+                "Evaluación enviada (intento $numeroIntento de $maxIntentos). Te quedan $restantesAhora."
+            )
+        }
+    }
+
+    fun respuestasDe(estudianteId: String, contenidoId: String): List<RespuestaEstudiante> =
+        _seguimientos.value
+            .find { it.estudianteId == estudianteId && it.contenidoId == contenidoId }
+            ?.respuestas
+            .orEmpty()
 }
