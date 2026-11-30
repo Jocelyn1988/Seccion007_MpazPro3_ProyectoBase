@@ -79,11 +79,17 @@ fun RevisionRespuestasScreen(navController: NavHostController, viewModel: MpazPr
                     .fillMaxWidth()
                     .height(56.dp),
                 onClick = {
-                    navController.navigate(Rutas.ESTUDIANTE_INICIO) {
-                        popUpTo(Rutas.ESTUDIANTE_INICIO) { inclusive = true }
-                    }
+                    navController.popBackStack(
+                        Rutas.ESTUDIANTE_MATERIAL,
+                        inclusive = false
+                    )
                 }
-            ) { Text("Volver a mis actividades", style = MaterialTheme.typography.titleMedium) }
+            ) {
+                Text(
+                    "Volver al material de estudio",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
         }
     }
 }
