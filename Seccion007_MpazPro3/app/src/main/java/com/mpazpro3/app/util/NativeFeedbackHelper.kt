@@ -2,7 +2,8 @@ package com.mpazpro3.app.util
 
 import android.content.Context
 import android.media.AudioManager
-import android.media.ToneGenerator
+import android.media.MediaPlayer
+import com.mpazpro3.app.R
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -17,14 +18,22 @@ object NativeFeedbackHelper {
                     context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 val vibrator = vibratorManager?.defaultVibrator ?: return
                 vibrator.vibrate(
-                    VibrationEffect.createOneShot(duracionMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                    VibrationEffect.createOneShot(
+                        duracionMs,
+                        VibrationEffect.DEFAULT_AMPLITUDE
+                    )
                 )
             } else {
                 @Suppress("DEPRECATION")
-                val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+                val vibrator =
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     vibrator.vibrate(
-                        VibrationEffect.createOneShot(duracionMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                        VibrationEffect.createOneShot(
+                            duracionMs,
+                            VibrationEffect.DEFAULT_AMPLITUDE
+                        )
                     )
                 } else {
                     @Suppress("DEPRECATION")
@@ -32,27 +41,45 @@ object NativeFeedbackHelper {
                 }
             }
         } catch (_: Exception) {
-            // Evita fallos en dispositivos o emuladores sin vibrador
+            // Evita fallos en dispositivos o emuladores sin vibrador.
         }
     }
-
     fun reproducirSonidoConfirmacion(context: Context) {
-        reproducirTono(context, ToneGenerator.TONE_PROP_ACK)
+        reproducirAudio(context, R.raw.confirmacion)
     }
 
     fun reproducirSonidoAlerta(context: Context) {
-        reproducirTono(context, ToneGenerator.TONE_PROP_NACK)
+        reproducirAudio(context, R.raw.alerta)
     }
 
-    private fun reproducirTono(context: Context, tipoTono: Int) {
-        try {
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            if (audioManager?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
+    private fun reproducirAudio(context: Context, recurso: Int) {
 
-            val toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
-            toneGenerator.startTone(tipoTono, 150)
+        var mediaPlayer: MediaPlayer? = null
+
+        try {
+            val audioManager =
+                context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+            if (audioManager != null &&
+                audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL
+            ) return
+
+            val reproductor = MediaPlayer.create(context, recurso) ?: return
+            mediaPlayer = reproductor
+
+            reproductor.setOnCompletionListener {
+                it.release()
+            }
+
+            reproductor.setOnErrorListener { player, _, _ ->
+                player.release()
+                true
+            }
+
+            reproductor.start()
+
         } catch (_: Exception) {
-            // Evita fallos si el canal de audio no está disponible en el emulador
+            mediaPlayer?.release()
         }
     }
 }
