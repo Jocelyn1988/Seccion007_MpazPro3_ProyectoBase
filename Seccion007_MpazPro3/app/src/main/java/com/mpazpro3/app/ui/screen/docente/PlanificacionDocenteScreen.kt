@@ -1,5 +1,10 @@
 package com.mpazpro3.app.ui.screen.docente
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,7 +44,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.mpazpro3.app.ui.components.BarraSuperior
+import com.mpazpro3.app.viewmodel.EstadoAsignacion
 import com.mpazpro3.app.viewmodel.MpazProViewModel
+<<<<<<< Updated upstream
 import com.mpazpro3.app.viewmodel.EstadoAsignacion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -72,6 +80,15 @@ fun PlanificacionDocenteScreen(
     val estadoAsignacion by viewModel.estadoAsignacion.collectAsState()
     val usuario by viewModel.usuarioActivo.collectAsState()
     val todos by viewModel.contenidos.collectAsState()
+=======
+
+@Composable
+fun PlanificacionDocenteScreen(navController: NavHostController, viewModel: MpazProViewModel) {
+    val usuario by viewModel.usuarioActivo.collectAsState()
+    val todos by viewModel.contenidos.collectAsState()
+    val estadoAsignacion by viewModel.estadoAsignacion.collectAsState()
+    val disponibles = remember(todos) { viewModel.contenidosDisponiblesParaAsignar() }
+>>>>>>> Stashed changes
 
     val disponibles = remember(todos) {
         viewModel.contenidosDisponiblesParaAsignar()
@@ -80,6 +97,15 @@ fun PlanificacionDocenteScreen(
     // Estados locales de la pantalla.
     var seleccionados by remember { mutableStateOf(setOf<String>()) }
     var maxIntentos by remember { mutableIntStateOf(0) }
+<<<<<<< Updated upstream
+=======
+
+    LaunchedEffect(estadoAsignacion) {
+        if (estadoAsignacion is EstadoAsignacion.Exito) {
+            seleccionados = emptySet()
+        }
+    }
+>>>>>>> Stashed changes
 
     // Validar que todos los objetivos seleccionados
     // estén aprobados por UTP.
@@ -175,9 +201,12 @@ fun PlanificacionDocenteScreen(
                                 checked = contenido.id in seleccionados,
                                 enabled = estadoAsignacion != EstadoAsignacion.Guardando,
                                 onCheckedChange = { marcado ->
+<<<<<<< Updated upstream
 
                                     viewModel.limpiarEstadoAsignacion()
 
+=======
+>>>>>>> Stashed changes
                                     seleccionados = if (marcado) {
                                         seleccionados + contenido.id
                                     } else {
@@ -208,8 +237,26 @@ fun PlanificacionDocenteScreen(
                     }
                 }
 
+<<<<<<< Updated upstream
                 // Advertencia para objetivos no aprobados.
                 item {
+=======
+            Text("2. Máximo de intentos de la evaluación final", style = MaterialTheme.typography.titleSmall)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { if (maxIntentos > 0) maxIntentos-- },
+                    enabled = maxIntentos > 0
+                ) { Text("−") }
+                Text("$maxIntentos", style = MaterialTheme.typography.headlineSmall)
+                OutlinedButton(
+                    onClick = { if (maxIntentos < 10) maxIntentos++ },
+                    enabled = maxIntentos < 10
+                ) { Text("+") }
+            }
+>>>>>>> Stashed changes
 
                     AnimatedVisibility(
                         visible = seleccionados.isNotEmpty() && !todosAprobados,
@@ -217,6 +264,7 @@ fun PlanificacionDocenteScreen(
                         exit = fadeOut() + shrinkVertically()
                     ) {
 
+<<<<<<< Updated upstream
                         MensajeFeedback(
                             mensaje = "Solo puedes asignar objetivos aprobados por UTP.",
                             icono = Icons.Default.Warning,
@@ -392,4 +440,71 @@ private fun MensajeFeedback(
             style = MaterialTheme.typography.bodySmall
         )
     }
+=======
+            if (usuario?.curso.isNullOrBlank()) {
+                Text(
+                    text = "El usuario activo no tiene un curso asignado.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            AnimatedVisibility(
+                visible = estadoAsignacion is EstadoAsignacion.Guardando ||
+                        estadoAsignacion is EstadoAsignacion.Exito ||
+                        estadoAsignacion is EstadoAsignacion.Error,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                when (val estado = estadoAsignacion) {
+                    is EstadoAsignacion.Guardando -> {
+                        Text(
+                            text = "Guardando asignación en base de datos...",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+
+                    is EstadoAsignacion.Exito -> {
+                        Text(
+                            text = estado.mensaje,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    is EstadoAsignacion.Error -> {
+                        Text(
+                            text = estado.mensaje,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    EstadoAsignacion.Inicial -> Unit
+                }
+            }
+
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = seleccionados.isNotEmpty() &&
+                        !usuario?.curso.isNullOrBlank() &&
+                        maxIntentos in 1..10 &&
+                        estadoAsignacion !is EstadoAsignacion.Guardando,
+                onClick = {
+                    viewModel.asignarYGuardar(
+                        curso = usuario?.curso.orEmpty(),
+                        contenidoIds = seleccionados.toList(),
+                        maxIntentos = maxIntentos
+                    )
+                }
+            ) {
+                Text(
+                    if (estadoAsignacion is EstadoAsignacion.Guardando) {
+                        "Guardando..."
+                    } else {
+                        "Asignar a mi curso"
+                    }
+                )
+            }
+        }
+    }
+>>>>>>> Stashed changes
 }

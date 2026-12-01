@@ -37,19 +37,8 @@ import com.mpazpro3.app.viewmodel.EstadoAsignacion
 import com.mpazpro3.app.viewmodel.MpazProViewModel
 import kotlinx.coroutines.CancellationException
 
-/**
- * Evaluación final del contenido. RF: "responder la evaluación final dentro del número de
- * intentos permitidos". Regla de negocio: el máximo de intentos (definido por el docente) debe
- * respetarse estrictamente.
- *
- * TODO(equipo):
- *  - evaluacionFinalDe() hoy devuelve TODAS las actividades; debe devolver solo las preguntas
- *    de la evaluación final del contenido.
- *  - intentosRestantes() hoy devuelve null (sin calcular); con 0 intentos el botón Enviar ya
- *    queda deshabilitado.
- *  - enviarEvaluacion() todavía no registra el intento.
- */
 @Composable
+<<<<<<< Updated upstream
 fun EvaluacionFinalScreen(
     navController: NavHostController,
     viewModel: MpazProViewModel
@@ -181,6 +170,34 @@ fun EvaluacionFinalScreen(
             )
         }
     ) { padding ->
+=======
+fun EvaluacionFinalScreen(navController: NavHostController, viewModel: MpazProViewModel) {
+    val contenidoSeleccionado by viewModel.contenidoSeleccionadoId.collectAsState()
+    val usuario by viewModel.usuarioActivo.collectAsState()
+    val asignaciones by viewModel.asignaciones.collectAsState()
+    val seguimientos by viewModel.seguimientos.collectAsState()
+
+    val estudianteId = usuario?.id.takeUnless { it.isNullOrBlank() } ?: "EST-001"
+    val cursoEstudiante = usuario?.curso.takeUnless { it.isNullOrBlank() } ?: "3° básico A"
+
+    val contenidoId = contenidoSeleccionado.takeUnless { it.isNullOrBlank() }
+        ?: asignaciones.firstOrNull { it.curso == cursoEstudiante }?.contenidoId
+        ?: asignaciones.firstOrNull()?.contenidoId
+        ?: "C2"
+
+    LaunchedEffect(contenidoSeleccionado, contenidoId) {
+        if (contenidoSeleccionado != contenidoId) {
+            viewModel.seleccionarContenido(contenidoId)
+        }
+    }
+
+    val preguntas = remember(contenidoId) { viewModel.evaluacionFinalDe(contenidoId) }
+    val intentos = remember(estudianteId, contenidoId, asignaciones, seguimientos) {
+        viewModel.intentosRestantes(estudianteId, contenidoId)
+    }
+
+    var respuestas by remember(contenidoId) { mutableStateOf(mapOf<String, Int>()) }
+>>>>>>> Stashed changes
 
         Column(
             modifier = Modifier
@@ -190,6 +207,7 @@ fun EvaluacionFinalScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+<<<<<<< Updated upstream
 
             when {
 
@@ -290,6 +308,26 @@ fun EvaluacionFinalScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
 
+=======
+            Text(
+                text = if (intentos == null) {
+                    "Intentos restantes: sin asignar"
+                } else {
+                    "Intentos restantes: $intentos"
+                },
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            preguntas.forEachIndexed { numero, pregunta ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "${numero + 1}. ${pregunta.enunciado}",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        pregunta.alternativas.forEachIndexed { posicion, alternativa ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+>>>>>>> Stashed changes
                                 RadioButton(
                                     selected = respuestas[pregunta.id] == posicion,
                                     enabled = !guardando && !envioSolicitado,
@@ -353,6 +391,7 @@ fun EvaluacionFinalScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
+<<<<<<< Updated upstream
                 enabled = respuestas.size == preguntas.size &&
                         preguntas.isNotEmpty() &&
                         !cargandoIntentos &&
@@ -383,6 +422,15 @@ fun EvaluacionFinalScreen(
                     },
                     style = MaterialTheme.typography.titleMedium
                 )
+=======
+                enabled = respuestas.size == preguntas.size && preguntas.isNotEmpty() && (intentos ?: 0) > 0,
+                onClick = {
+                    viewModel.enviarEvaluacion(estudianteId, contenidoId, respuestas)
+                    navController.navigate(Rutas.ESTUDIANTE_REVISION)
+                }
+            ) {
+                Text("Enviar evaluación", style = MaterialTheme.typography.titleMedium)
+>>>>>>> Stashed changes
             }
         }
     }

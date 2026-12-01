@@ -29,8 +29,6 @@ import com.mpazpro3.app.viewmodel.MpazProViewModel
  *
  * Importante: esta pantalla muestra SUS respuestas, no el informe pedagógico (al que el
  * estudiante no tiene acceso).
- *
- * TODO(equipo): respuestasDe() hoy devuelve una lista vacía.
  */
 @Composable
 fun RevisionRespuestasScreen(navController: NavHostController, viewModel: MpazProViewModel) {
@@ -48,7 +46,7 @@ fun RevisionRespuestasScreen(navController: NavHostController, viewModel: MpazPr
         ) {
             if (respuestas.isEmpty()) {
                 Text(
-                    "Todavía no hay respuestas para revisar (respuestasDe() está pendiente de implementar).",
+                    "Todavía no has enviado respuestas para este contenido.",
                     style = MaterialTheme.typography.bodyLarge
                 )
             }
@@ -62,6 +60,11 @@ fun RevisionRespuestasScreen(navController: NavHostController, viewModel: MpazPr
                     val elegida = actividad?.alternativas?.getOrNull(respuesta.alternativaElegida)?.texto.orEmpty()
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                "Intento #${respuesta.numeroIntento}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                             Text(actividad?.enunciado.orEmpty(), style = MaterialTheme.typography.titleMedium)
                             Text("Tu respuesta: $elegida", style = MaterialTheme.typography.bodyLarge)
                             Text(
