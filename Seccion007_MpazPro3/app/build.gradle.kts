@@ -1,9 +1,11 @@
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    // KSP: genera el código de Room (DAO, base de datos) al compilar.
     alias(libs.plugins.ksp)
+    jacoco
 }
 
 android {
@@ -21,6 +23,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            enableUnitTestCoverage = true
+        }
+
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -44,23 +50,19 @@ android {
     }
 }
 
-dependencies {
-    // --- Navegación entre pantallas ---
-    // navigation-compose 2.7.7 ya incluye el runtime de navegación. NO agregar
-    // "navigation-runtime-android": esa coordenada no existe en la versión 2.7.7.
-    implementation(libs.androidx.navigation.compose)
+configure<org.gradle.testing.jacoco.plugins.JacocoPluginExtension> {
+    toolVersion = "0.8.12"
+}
 
-    // --- Íconos (flecha atrás, mostrar/ocultar clave, agregar, etc.) ---
+dependencies {
+    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.material.icons.extended)
 
-    // --- Persistencia local (Semana 9): Room + DataStore, ya configurados ---
-    // Ver data/local/PersistenciaPendiente.kt para saber qué crear.
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
 
-    // --- Dependencias estándar del proyecto (template de Android Studio) ---
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -71,10 +73,46 @@ dependencies {
     implementation(libs.androidx.material3)
 
     testImplementation(libs.junit)
+    testImplementation(libs.mockk)
+    testImplementation(libs.kotlinx.coroutines.test)
+
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
+
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+}
+
+tasks.register<JacocoReport>("jacocoRf05Report") {
+    dependsOn("testDebugUnitTest")
+
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        csv.required.set(false)
+    }
+
+    val clasesRf05 = listOf(
+        "**/Rf05IntentosRepository*.class",
+        "**/MpazProViewModel*.class"
+    )
+
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+            include(clasesRf05)
+            exclude("**/*Factory*.class")
+        }
+    )
+
+    sourceDirectories.setFrom(
+        files("src/main/java")
+    )
+
+    executionData.setFrom(
+        fileTree(layout.buildDirectory) {
+            include("**/testDebugUnitTest.exec")
+        }
+    )
 }
